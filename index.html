@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>美股盯盘</title>
+<style>
+:root{
+  --bg:#0B0E14; --panel:#141A24; --panel2:#1B2330; --line:#232D3D;
+  --text:#E8ECF2; --muted:#8A94A6; --amber:#F5B942;
+  --up:#FF4D4F; --down:#26C281; /* 默认中式：红涨绿跌，可切换 */
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{background:var(--bg);color:var(--text);
+  font-family:-apple-system,"SF Pro Text","PingFang SC",sans-serif;
+  min-height:100%;}
+body{padding:env(safe-area-inset-top) 14px calc(90px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+
+header{padding:18px 2px 12px;display:flex;justify-content:space-between;align-items:flex-end}
+h1{font-size:22px;font-weight:800;letter-spacing:.5px}
+h1 span{color:var(--amber)}
+.et{ text-align:right}
+.et .clock{font-size:15px;font-weight:600}
+.et .label{font-size:11px;color:var(--muted);margin-top:2px}
+.badge{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;margin-left:6px;vertical-align:2px}
+.b-open{background:rgba(245,185,66,.15);color:var(--amber)}
+.b-pre,.b-post{background:rgba(138,148,166,.18);color:#B9C2D0}
+.b-closed{background:rgba(138,148,166,.12);color:var(--muted)}
+
+.setup{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin:8px 0 16px}
+.setup h2{font-size:15px;margin-bottom:8px}
+.setup p{font-size:13px;color:var(--muted);line-height:1.7;margin-bottom:12px}
+.setup a{color:var(--amber);text-decoration:none}
+.row{display:flex;gap:8px}
+input[type=text]{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:12px;
+  color:var(--text);font-size:15px;padding:12px 14px;outline:none;min-width:0}
+input::placeholder{color:#5A6478}
+button{background:var(--amber);color:#161006;border:none;border-radius:12px;
+  font-size:15px;font-weight:700;padding:12px 18px;white-space:nowrap}
+button:active{opacity:.75}
+button.ghost{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  padding:14px 16px;margin-bottom:10px;display:flex;align-items:center;gap:12px}
+.card .sym{flex:1;min-width:0}
+.card .sym .t{font-size:17px;font-weight:800;letter-spacing:.3px}
+.card .sym .hl{font-size:11.5px;color:var(--muted);margin-top:4px}
+.card .px{text-align:right}
+.card .px .p{font-size:19px;font-weight:800}
+.card .px .chg{font-size:13px;font-weight:700;margin-top:3px}
+.card .del{color:#5A6478;font-size:18px;padding:6px 2px 6px 10px;background:none;border:none}
+.up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--muted)}
+.stale{opacity:.55}
+.err{font-size:11px;color:#C97;margin-top:3px}
+
+.footbar{position:fixed;left:0;right:0;bottom:0;background:rgba(11,14,20,.92);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);
+  padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
+.footbar .inner{max-width:520px;margin:0 auto;display:flex;gap:8px}
+.meta{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--muted);padding:2px 4px 10px}
+.meta button{font-size:11.5px;font-weight:600;padding:5px 10px;border-radius:99px}
+.empty{color:var(--muted);text-align:center;font-size:14px;padding:40px 0;line-height:1.9}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>美股<span>盯盘</span></h1>
+  <div class="et">
+    <div class="clock num" id="etClock">--:--:--</div>
+    <div class="label">美东时间 <span id="session" class="badge b-closed">…</span></div>
+  </div>
+</header>
+
+<div class="setup" id="setupBox" style="display:none">
+  <h2>首次使用：填入行情 API Key</h2>
+  <p>行情数据来自 Finnhub（免费）。用手机浏览器打开 <a href="https://finnhub.io/register" target="_blank">finnhub.io/register</a> 注册，复制你的 API Key 粘贴到下面。只需设置一次，之后自动记住。</p>
+  <div class="row">
+    <input type="text" id="keyInput" placeholder="粘贴 API Key" autocapitalize="none" autocorrect="off">
+    <button onclick="saveKey()">保存</button>
+  </div>
+</div>
+
+<div class="meta">
+  <span id="lastUpd">尚未刷新</span>
+  <span>
+    <button class="ghost" onclick="toggleColor()" id="colorBtn">红涨绿跌</button>
+    <button class="ghost" onclick="resetKey()">改Key</button>
+  </span>
+</div>
+
+<div id="list"></div>
+<div class="empty" id="emptyTip" style="display:none">还没有自选股<br>在下方输入代码添加，例如 AAPL、MU、SNDK</div>
+
+<div class="footbar"><div class="inner">
+  <input type="text" id="symInput" placeholder="输入代码添加，如 NVDA" autocapitalize="characters" autocorrect="off">
+  <button onclick="addSym()">添加</button>
+  <button class="ghost" onclick="refreshAll(true)">刷新</button>
+</div></div>
+
+<script>
+/* ---------- 安全存储（不支持 localStorage 的环境自动降级为内存） ---------- */
+var mem = {};
+function sget(k){ try{ return localStorage.getItem(k); }catch(e){ return mem[k]||null; } }
+function sset(k,v){ try{ localStorage.setItem(k,v); }catch(e){ mem[k]=v; } }
+
+/* ---------- 状态 ---------- */
+var DEFAULTS = ["AAPL","MSFT","NVDA","MU","SNDK","SPCX"];
+var syms = [];
+try { syms = JSON.parse(sget("watchlist")||"null") || DEFAULTS.slice(); } catch(e){ syms = DEFAULTS.slice(); }
+var quotes = {};           // sym -> {c,d,dp,h,l,pc,t,err}
+var cnRed = (sget("cnRed")||"1")==="1";   // true=红涨绿跌
+var timer = null;
+
+/* ---------- 美东时间与交易时段 ---------- */
+function etParts(){
+  var s = new Date().toLocaleString("en-US",{timeZone:"America/New_York",hour12:false,
+    weekday:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  // e.g. "Mon, 09:41:22"
+  var wd = s.slice(0,3);
+  var m = s.match(/(\d{2}):(\d{2}):(\d{2})/);
+  return {wd:wd, h:+m[1]%24, mi:+m[2], sec:m[3], hhmmss:(("0"+(+m[1]%24)).slice(-2))+":"+m[2]+":"+m[3]};
+}
+function sessionInfo(){
+  var p = etParts();
+  var mins = p.h*60+p.mi;
+  var weekend = (p.wd==="Sat"||p.wd==="Sun");
+  if(weekend) return {k:"closed",label:"休市"};
+  if(mins>=240 && mins<570)  return {k:"pre",label:"盘前"};
+  if(mins>=570 && mins<960)  return {k:"open",label:"盘中"};
+  if(mins>=960 && mins<1200) return {k:"post",label:"盘后"};
+  return {k:"closed",label:"休市"};
+}
+function tickClock(){
+  var p = etParts(), s = sessionInfo();
+  document.getElementById("etClock").textContent = p.hhmmss;
+  var b = document.getElementById("session");
+  b.textContent = s.label;
+  b.className = "badge b-"+s.k;
+}
+setInterval(tickClock, 1000); tickClock();
+
+/* ---------- 渲染 ---------- */
+function fmt(n,d){ return (n===null||n===undefined||isNaN(n)) ? "—" : Number(n).toFixed(d===undefined?2:d); }
+function colorCls(v){ if(v>0) return cnRed?"up":"down"; if(v<0) return cnRed?"down":"up"; return "flat"; }
+function render(){
+  var list = document.getElementById("list");
+  document.getElementById("emptyTip").style.display = syms.length? "none":"block";
+  var html = "";
+  for(var i=0;i<syms.length;i++){
+    var s = syms[i], q = quotes[s];
+    if(!q){
+      html += '<div class="card stale"><div class="sym"><div class="t">'+s+'</div><div class="hl">加载中…</div></div>'
+        +'<button class="del" onclick="delSym(\''+s+'\')">✕</button></div>';
+      continue;
+    }
+    if(q.err){
+      html += '<div class="card"><div class="sym"><div class="t">'+s+'</div><div class="err">'+q.err+'</div></div>'
+        +'<button class="del" onclick="delSym(\''+s+'\')">✕</button></div>';
+      continue;
+    }
+    var cls = colorCls(q.d);
+    var sign = q.d>0?"+":"";
+    html += '<div class="card">'
+      +'<div class="sym"><div class="t">'+s+'</div>'
+      +'<div class="hl num">高 '+fmt(q.h)+' · 低 '+fmt(q.l)+' · 昨收 '+fmt(q.pc)+'</div></div>'
+      +'<div class="px"><div class="p num '+cls+'">'+fmt(q.c)+'</div>'
+      +'<div class="chg num '+cls+'">'+sign+fmt(q.d)+' ('+sign+fmt(q.dp)+'%)</div></div>'
+      +'<button class="del" onclick="delSym(\''+s+'\')">✕</button>'
+      +'</div>';
+  }
+  list.innerHTML = html;
+}
+
+/* ---------- 数据 ---------- */
+function apiKey(){ return sget("fhKey")||""; }
+function fetchOne(sym){
+  return fetch("https://finnhub.io/api/v1/quote?symbol="+encodeURIComponent(sym)+"&token="+encodeURIComponent(apiKey()))
+    .then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+    .then(function(j){
+      if(j && typeof j.c==="number" && j.c>0){ quotes[sym]=j; }
+      else { quotes[sym]={err:"无数据（代码是否正确？）"}; }
+    })
+    .catch(function(e){ quotes[sym]={err:"获取失败："+e.message}; });
+}
+function refreshAll(manual){
+  if(!apiKey()){ showSetup(true); return; }
+  var chain = Promise.resolve();
+  syms.forEach(function(s,idx){
+    chain = chain.then(function(){ return fetchOne(s); })
+                 .then(function(){ render(); });
+  });
+  chain.then(function(){
+    var now = new Date();
+    document.getElementById("lastUpd").textContent =
+      "更新于 "+("0"+now.getHours()).slice(-2)+":"+("0"+now.getMinutes()).slice(-2)+":"+("0"+now.getSeconds()).slice(-2)
+      +"（盘中约20秒自动刷新）";
+  });
+}
+function schedule(){
+  if(timer) clearInterval(timer);
+  timer = setInterval(function(){
+    var s = sessionInfo();
+    // 盘中20秒刷一次；盘前盘后60秒；休市不刷
+    var now = Date.now();
+    if(s.k==="open"){ refreshAll(); }
+    else if(s.k!=="closed" && Math.floor(now/1000)%60 < 20){ refreshAll(); }
+  }, 20000);
+}
+
+/* ---------- 操作 ---------- */
+function saveWL(){ sset("watchlist", JSON.stringify(syms)); }
+function addSym(){
+  var el = document.getElementById("symInput");
+  var v = (el.value||"").trim().toUpperCase();
+  if(!v) return;
+  if(syms.indexOf(v)===-1){ syms.push(v); saveWL(); render(); fetchOne(v).then(render); }
+  el.value="";
+}
+function delSym(s){
+  syms = syms.filter(function(x){return x!==s;});
+  delete quotes[s]; saveWL(); render();
+}
+function toggleColor(){
+  cnRed = !cnRed; sset("cnRed", cnRed?"1":"0");
+  document.getElementById("colorBtn").textContent = cnRed? "红涨绿跌":"绿涨红跌";
+  render();
+}
+function saveKey(){
+  var v = (document.getElementById("keyInput").value||"").trim();
+  if(!v) return;
+  sset("fhKey", v); showSetup(false); refreshAll(true); schedule();
+}
+function resetKey(){ showSetup(true); }
+function showSetup(on){ document.getElementById("setupBox").style.display = on? "block":"none"; }
+
+/* ---------- 启动 ---------- */
+document.getElementById("colorBtn").textContent = cnRed? "红涨绿跌":"绿涨红跌";
+render();
+if(apiKey()){ refreshAll(true); schedule(); } else { showSetup(true); }
+document.getElementById("symInput").addEventListener("keydown",function(e){ if(e.key==="Enter") addSym(); });
+</script>
+</body>
+</html>
